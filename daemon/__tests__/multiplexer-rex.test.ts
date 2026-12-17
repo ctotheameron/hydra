@@ -211,6 +211,21 @@ describe.skipIf(!haveRex)('createRexMultiplexer on a real rex server', () => {
     m.kill('beta')
   })
 
+  test('paste lands as one line with Enter, and the async calls read and type the same surface', async () => {
+    const m = mux()
+    m.create('delta', 'echo ready; while IFS= read -r l; do echo "heard: $l"; done')
+    await until(() => m.capture('delta').includes('ready'))
+    expect(await m.paste('delta', 'pasted text')).toBe(true)
+    await until(() => m.capture('delta').includes('heard: pasted text'))
+    expect(await m.sendAsync('delta', { text: 'async text' })).toBe(true)
+    await until(() => m.capture('delta').includes('heard: async text'))
+    expect(await m.captureAsync('delta', { lines: 3, join: true })).toContain('heard: async text')
+    expect(await m.paste('nowhere', 'x')).toBe(false)
+    expect(await m.sendAsync('nowhere', { keys: ['Enter'] })).toBe(false)
+    expect(await m.captureAsync('nowhere')).toBeNull()
+    m.kill('delta')
+  })
+
   test('a command that exits takes its surface with it', async () => {
     const m = mux()
     m.create('gamma', 'exit 0')

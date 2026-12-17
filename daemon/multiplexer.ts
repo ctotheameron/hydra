@@ -5,7 +5,7 @@
 //
 // Key names are tmux's ('Enter', 'Escape', 'C-c'): every backend takes that vocabulary.
 
-import { execFileSync } from 'child_process'
+import { execFile, execFileSync } from 'child_process'
 import type { MultiplexerConfig } from '../config/types.js'
 import { createRexMultiplexer } from './multiplexer-rex.js'
 import { withRaisedFdLimit } from '../shared/spawn-env.js'
@@ -26,6 +26,8 @@ export type CaptureOptions = {
   lines?: number
   /** Keep the colors and styles, as escape sequences. */
   ansi?: boolean
+  /** Join the lines the terminal wrapped, so each line is one the program wrote. */
+  join?: boolean
 }
 
 export interface Multiplexer {
@@ -46,8 +48,12 @@ export interface Multiplexer {
   /** The surface's screen as plain text, trailing blank lines removed. */
   capture(name: string, opts?: CaptureOptions): string
   send(name: string, input: SurfaceInput, opts?: { timeout?: number }): void
-  /** Starts typing and does not wait for it: for a key that must go out even when the multiplexer is slow. */
-  sendAsync(name: string, input: SurfaceInput): void
+  /** Types without blocking the loop. Says whether it was delivered. */
+  sendAsync(name: string, input: SurfaceInput): Promise<boolean>
+  /** Pastes `text` as a bracketed paste, then presses Enter. Says whether it was delivered. */
+  paste(name: string, text: string, opts?: { buffer?: string }): Promise<boolean>
+  /** `capture` without blocking the loop, or null when the multiplexer can't say. */
+  captureAsync(name: string, opts?: CaptureOptions): Promise<string | null>
   /** Epoch seconds the surface last produced output, or null when it can't say. */
   activityEpoch(name: string): number | null
   activityEpochAsync(name: string): Promise<number | null>
@@ -61,6 +67,13 @@ export interface Multiplexer {
   attachCommand(name: string): string[] | null
   /** Whether `err`, thrown by one of the calls above, is the multiplexer not answering in time. */
   timedOut(err: unknown): boolean
+}
+
+/** One tmux command off the loop: its stdout, or null when it failed or was killed at `timeout`. */
+function tmuxAsync(args: string[], timeout: number): Promise<string | null> {
+  return new Promise(resolve => {
+    execFile('tmux', args, { encoding: 'utf8', timeout, killSignal: 'SIGKILL' }, (err, stdout) => resolve(err ? null : stdout))
+  })
 }
 
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
@@ -83,17 +96,27 @@ export const tmuxMultiplexer: Multiplexer = {
   },
   capture(name, opts = {}) {
     const range = opts.lines === undefined ? [] : ['-S', `-${opts.lines}`]
-    return tmuxSync(['capture-pane', '-t', name, '-p', ...(opts.ansi ? ['-e'] : []), ...range]).trimEnd()
+    return tmuxSync(['capture-pane', '-t', name, '-p', ...(opts.ansi ? ['-e'] : []), ...(opts.join ? ['-J'] : []), ...range]).trimEnd()
+  },
+  async captureAsync(name, opts = {}) {
+    const range = opts.lines === undefined ? [] : ['-S', `-${opts.lines}`]
+    return (await tmuxAsync(['capture-pane', '-t', name, '-p', ...(opts.ansi ? ['-e'] : []), ...(opts.join ? ['-J'] : []), ...range], 5_000))?.trimEnd() ?? null
   },
   send(name, input, opts) {
     const send = (args: string[]) => tmuxSync(['send-keys', '-t', name, ...args], { timeout: opts?.timeout })
     if ('keys' in input) send([...input.keys])
     else { send(['-l', input.text]); send([input.trailingKey ?? 'Enter']) }
   },
-  sendAsync(name, input) {
-    const keys = 'keys' in input ? [...input.keys] : ['-l', input.text]
-    Bun.spawn(['tmux', 'send-keys', '-t', name, ...keys], { stdio: ['pipe', 'pipe', 'pipe'] })
-    if ('text' in input) Bun.spawn(['tmux', 'send-keys', '-t', name, input.trailingKey ?? 'Enter'], { stdio: ['pipe', 'pipe', 'pipe'] })
+  async sendAsync(name, input) {
+    const send = async (args: string[]) => (await tmuxAsync(['send-keys', '-t', name, ...args], 3_000)) !== null
+    if ('keys' in input) return send([...input.keys])
+    return (await send(['-l', input.text])) && send([input.trailingKey ?? 'Enter'])
+  },
+  async paste(name, text, opts) {
+    const buffer = opts?.buffer ?? 'hydra-resend'
+    return (await tmuxAsync(['set-buffer', '-b', buffer, text], 3_000)) !== null
+      && (await tmuxAsync(['paste-buffer', '-p', '-d', '-b', buffer, '-t', name], 3_000)) !== null
+      && (await tmuxAsync(['send-keys', '-t', name, 'Enter'], 3_000)) !== null
   },
   activityEpoch: windowActivitySync,
   activityEpochAsync: windowActivity,
