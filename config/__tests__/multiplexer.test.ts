@@ -39,3 +39,38 @@ describe('[multiplexer]', () => {
     expect(errorsOf('[multiplexer]\nkinds = "rex"\n')).toEqual(['multiplexer.kinds: unknown key "kinds"'])
   })
 })
+
+describe('[multiplexer] kind = "rex" with an engine that only runs in tmux', () => {
+  const HOME = '/home/op'
+  const env = testLoadEnv({ home: HOME, sessionNames: ['spark'], isDir: p => [HOME, `${HOME}/agents/ops`].includes(p) })
+  const withSpecialist = (multiplexer: string, body: string) => `operator = "op"
+[people.op]
+addresses = ["slack:U0OP"]
+[slack.apps.default]
+bot_token_env = "CONNECTOR_SLACK_BOT_TOKEN"
+${multiplexer}
+[specialists.ops]
+workdir = "~/agents/ops"
+reachable_by = []
+${body}
+[[rules]]
+place = "slack:app-dm:*"
+target = "specialist:ops"
+`
+  const errors = (text: string) => { const r = loadHydraConfig(text, env); return r.ok ? [] : r.errors.map(e => `${e.path}: ${e.message}`) }
+  const rex = '[multiplexer]\nkind = "rex"\n'
+
+  test('a specialist on codex is refused, by engine or by model, and the message names the way out', () => {
+    expect(errors(withSpecialist('', 'engine = "codex"'))).toEqual([])
+    const byEngine = errors(withSpecialist(rex, 'engine = "codex"'))
+    expect(byEngine).toEqual(['specialists.ops.engine: codex only runs in tmux, so a specialist cannot use it while [multiplexer] kind = "rex"; use a Claude model or set kind = "tmux"'])
+    expect(errors(withSpecialist(rex, 'model = "gpt-5"'))).toEqual([expect.stringContaining('specialists.ops.model: codex only runs in tmux')])
+  })
+  test('a specialist on Claude loads under rex', () => {
+    expect(errors(withSpecialist(rex, 'model = "opus"'))).toEqual([])
+    expect(errors(withSpecialist(rex, ''))).toEqual([])
+  })
+  test('tmux is unaffected', () => {
+    expect(errors(withSpecialist('[multiplexer]\nkind = "tmux"\n', 'engine = "codex"'))).toEqual([])
+  })
+})

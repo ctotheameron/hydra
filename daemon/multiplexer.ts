@@ -7,6 +7,7 @@
 
 import { execFileSync } from 'child_process'
 import type { MultiplexerConfig } from '../config/types.js'
+import { createRexMultiplexer } from './multiplexer-rex.js'
 import { withRaisedFdLimit } from '../shared/spawn-env.js'
 import { hasFreeze, tmuxCreateSession, tmuxServerState, tmuxSessionState, tmuxSync, tmuxTimedOut, TMUX_HOLD_MS, windowActivity, windowActivitySync } from './tmux.js'
 
@@ -56,8 +57,8 @@ export interface Multiplexer {
   rootPid(name: string): number | null
   /** Appends everything the surface prints to `path`. */
   recordOutput(name: string, path: string): void
-  /** The command line that attaches a terminal to the surface. */
-  attachCommand(name: string): string[]
+  /** The command line that attaches a terminal to the surface, or null when it is opened another way (a Rex session is opened in the Rex app). */
+  attachCommand(name: string): string[] | null
   /** Whether `err`, thrown by one of the calls above, is the multiplexer not answering in time. */
   timedOut(err: unknown): boolean
 }
@@ -116,10 +117,19 @@ export const tmuxMultiplexer: Multiplexer = {
 }
 
 /** The multiplexer `[multiplexer]` names, tmux when it names none. Throws when the build has no backend for it. */
-export function selectMultiplexer(config?: MultiplexerConfig): Multiplexer {
-  const kind = config?.kind ?? 'tmux'
-  if (kind === 'tmux') return tmuxMultiplexer
-  throw Error(`the ${kind} multiplexer is not available in this build`)
+export function selectMultiplexer(config?: MultiplexerConfig, which: (bin: string) => string | null = Bun.which): Multiplexer {
+  if ((config?.kind ?? 'tmux') === 'tmux') return tmuxMultiplexer
+  if (!which('rex')) throw Error('hydra.toml sets [multiplexer] kind = "rex", but the rex command is not on PATH')
+  return createRexMultiplexer({ host: config?.host })
+}
+
+/**
+ * Refuses an engine the multiplexer in use cannot run. Codex and omp address tmux windows and panes directly, so
+ * under another multiplexer they would start in tmux behind the setting's back, or fail half way: they stop here.
+ */
+export function requireTmux(engine: string): void {
+  const kind = multiplexer().kind
+  if (kind !== 'tmux') throw Error(`the ${engine} engine only runs in tmux, and this daemon's multiplexer is ${kind}: use a Claude model, or set [multiplexer] kind = "tmux" and restart`)
 }
 
 let current: Multiplexer = tmuxMultiplexer

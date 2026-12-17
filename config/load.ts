@@ -713,6 +713,7 @@ export function loadHydraConfig(text: string, env: LoadEnv): LoadResult {
     const aliased = model === undefined ? undefined : engineOfModel(model)
     const runsOn = engine ?? aliased
     if (runsOn === 'omp') error(engine === 'omp' ? at('engine') : at('model'), `omp cannot restrict a session's tools, so a specialist cannot use it; use claude or codex`)
+    else if (runsOn === 'codex' && multiplexer?.kind === 'rex') error(engine === 'codex' ? at('engine') : at('model'), `codex only runs in tmux, so a specialist cannot use it while [multiplexer] kind = "rex"; use a Claude model or set kind = "tmux"`)
 
     // `restricted`: its session runs in its folder, with only what it lists. Everything below refuses what would let a restricted session reach past its folder.
     const restricted = bool(t, 'restricted', path) ?? false
