@@ -519,6 +519,8 @@ export type HydraConfig = {
   allowUnprovenMacos?: boolean
   /** `[threads] allow_destroy = true`: `hydra kill <name or thread id> --destroy` and main's `kill_session` may delete a thread whose session record is gone (a killed session, or none ever). Absent: they refuse and name the key. */
   allowThreadDestroy?: boolean
+  /** `[multiplexer]`: what hydra's sessions, daemon and byte run in. Absent: tmux. Read once at boot, so a change applies after a restart. */
+  multiplexer?: MultiplexerConfig
   guard?: Guard
   /** Absent: `VITALS_DEFAULTS`. */
   vitals?: Vitals
@@ -572,4 +574,10 @@ export type WorkdirScan = {
   /** `.git` entries in folders below the top one (the first few). */
   nestedGit: string[]
   truncated: boolean
+}
+
+/** `[multiplexer]`: `kind` is the terminal multiplexer, and `host` (rex only) the Rex server it runs on, as `rex -S` takes it. */
+export type MultiplexerConfig = {
+  kind: 'tmux' | 'rex'
+  host?: string
 }

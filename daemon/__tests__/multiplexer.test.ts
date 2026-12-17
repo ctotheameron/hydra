@@ -1,7 +1,7 @@
 // The tmux backend of the Multiplexer interface: each call is the tmux command the daemon has always run.
 // Every call goes through the tmux seam, so no tmux is touched.
 import { describe, test, expect, afterEach } from 'bun:test'
-import { isRecentlyActive, isRecentlyActiveSync, multiplexer, setMultiplexer, silentLongerThan, silentLongerThanSync, tmuxMultiplexer, type Multiplexer } from '../multiplexer.js'
+import { isRecentlyActive, isRecentlyActiveSync, multiplexer, setMultiplexer, silentLongerThan, selectMultiplexer, silentLongerThanSync, tmuxMultiplexer, type Multiplexer } from '../multiplexer.js'
 import { _setTmuxForTesting } from '../tmux.js'
 
 function fakeTmux(answer: (args: string[]) => string = () => '') {
@@ -121,5 +121,12 @@ describe('activity helpers', () => {
 
   test('holdMs is the tmux hold', () => {
     expect(tmuxMultiplexer.holdMs).toBe(30_000)
+  })
+})
+
+describe('selectMultiplexer', () => {
+  test('no setting, or tmux, is the tmux backend', () => {
+    expect(selectMultiplexer()).toBe(tmuxMultiplexer)
+    expect(selectMultiplexer({ kind: 'tmux' })).toBe(tmuxMultiplexer)
   })
 })

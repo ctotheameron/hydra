@@ -22,7 +22,7 @@ import { bareOf, readTarget, spelled } from '../shared/target-kind.js'
 import { readValue, spelledApp, spelledPerson, spelledRole, whoSpelled } from '../shared/value-kind.js'
 import {
   BUILTIN_ROLES, DEFAULT_SLACK_APP, SLACK_APP_ID_RE, homePlaceOf, isCatchAll, isChannelName, isDmPlace, isEvery, namesDmWithOthers, optionsOf, parsePlace, placeKey, placeShadows, placesAnsweredBy, samePlace, type Address, type ConfigIssue, type Connectors, type Gateways, type Guard, type HydraConfig, type LoadEnv, type LoadResult, type MainOptions,
-  type McpServer, type WorkdirScan, type Person, type Place, type PlaceOptions, type Platform, type Rule, type Schedule, type SlackApp, type Specialist, type Vitals,
+  type McpServer, type MultiplexerConfig, type WorkdirScan, type Person, type Place, type PlaceOptions, type Platform, type Rule, type Schedule, type SlackApp, type Specialist, type Vitals,
   MAX_ALERT_AFTER_MS, NEEDS, RUNNERS, SESSIONS_MODES, WORKDIR_TOOLS, type Need, HANDOFF_PROTOCOLS, type HandoffProtocol, type HandoffWithoutTool,
 } from './types.js'
 
@@ -57,9 +57,9 @@ const GUARD_TIMEOUT_MAX_MS = 30_000 // deliveries for a conversation wait on the
 const BUILTIN: readonly string[] = BUILTIN_ROLES
 const MAIN_TARGET = 'main'
 
-const TOP_KEYS = ['operator', 'main', 'gateways', 'connectors', 'slack', 'people', 'specialists', 'defaults', 'places', 'schedules', 'rules', 'guard', 'vitals', 'events', 'mcp_servers', 'restricted', 'threads']
+const TOP_KEYS = ['operator', 'main', 'gateways', 'connectors', 'slack', 'people', 'specialists', 'defaults', 'places', 'schedules', 'rules', 'guard', 'vitals', 'events', 'mcp_servers', 'restricted', 'threads', 'multiplexer']
 /** Keys a file may set without an operator: the operator itself, `[main]`, which says how main runs, and `[threads]`, which says what the operator's CLI may do to a thread, not who reaches what. */
-const OPERATOR_FREE_KEYS = ['operator', 'main', 'threads']
+const OPERATOR_FREE_KEYS = ['operator', 'main', 'threads', 'multiplexer']
 /** `[main]`: the operator's harness, as `[specialists.<id>]` is a specialist. */
 const MAIN_KEYS = ['model']
 const SPECIALIST_KEYS = ['workdir', 'kickoff', 'kickoff_file', 'pinned_to', 'speaks_as', 'reachable_by', 'sessions', 'max_sessions', 'idle', 'home_place', 'model', 'emoji', 'engine', 'env_file', 'renamed_from', 'handoff_at_pct', 'handoff_protocol', 'restricted', 'can_only_write_to', 'cannot_read', 'deny_commands', 'browser_profile', 'tools', 'mcp_servers', 'sends_to']
@@ -561,6 +561,17 @@ export function loadHydraConfig(text: string, env: LoadEnv): LoadResult {
   const threadsTable = table(doc.threads, 'threads') ?? {}
   unknownKeys(threadsTable, ['allow_destroy'], 'threads')
   const allowThreadDestroy = bool(threadsTable, 'allow_destroy', 'threads') ?? false
+  // [multiplexer]: which terminal multiplexer everything runs in. `host` names a Rex server, so it means nothing for tmux.
+  const multiplexerTable = table(doc.multiplexer, 'multiplexer')
+  let multiplexer: MultiplexerConfig | undefined
+  if (multiplexerTable) {
+    unknownKeys(multiplexerTable, ['kind', 'host'], 'multiplexer')
+    const kind = str(multiplexerTable, 'kind', 'multiplexer')
+    if (kind !== undefined && kind !== 'tmux' && kind !== 'rex') error('multiplexer.kind', `must be "tmux" or "rex", not "${kind}"`)
+    const host = str(multiplexerTable, 'host', 'multiplexer')
+    if (host !== undefined && (kind ?? 'tmux') !== 'rex') error('multiplexer.host', 'only means something when kind = "rex"')
+    if (kind === 'tmux' || kind === 'rex') multiplexer = { kind, ...(host !== undefined && { host }) }
+  }
   const restrictedTable = table(doc.restricted, 'restricted') ?? {}
   unknownKeys(restrictedTable, ['off_limits', ALLOW_UNPROVEN_MACOS], 'restricted')
   const allowUnprovenMacos = bool(restrictedTable, ALLOW_UNPROVEN_MACOS, 'restricted') ?? false
@@ -1299,7 +1310,7 @@ export function loadHydraConfig(text: string, env: LoadEnv): LoadResult {
   }
 
   if (errors.length) return { ok: false, errors, warnings }
-  return { ok: true, config: { ...(operator && { operator }), ...(main && { main }), connectors, gateways, slackApps, ...(slackLineEmoji && { slackLineEmoji }), people, specialists, places, schedules, rules, ...(Object.keys(mcpServers).length && { mcpServers }), ...(offLimits.length && { offLimits }), ...(allowUnprovenMacos && { allowUnprovenMacos }), ...(allowThreadDestroy && { allowThreadDestroy }), ...(guard && { guard }), ...(vitals && { vitals }), ...(events && { events }) }, warnings }
+  return { ok: true, config: { ...(operator && { operator }), ...(main && { main }), connectors, gateways, slackApps, ...(slackLineEmoji && { slackLineEmoji }), people, specialists, places, schedules, rules, ...(Object.keys(mcpServers).length && { mcpServers }), ...(offLimits.length && { offLimits }), ...(allowUnprovenMacos && { allowUnprovenMacos }), ...(allowThreadDestroy && { allowThreadDestroy }), ...(multiplexer && { multiplexer }), ...(guard && { guard }), ...(vitals && { vitals }), ...(events && { events }) }, warnings }
 }
 
 /** The program a `sh -c` command runs: past any leading VAR=value, with one level of quotes removed. */

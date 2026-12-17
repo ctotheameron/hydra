@@ -6,6 +6,7 @@
 // Key names are tmux's ('Enter', 'Escape', 'C-c'): every backend takes that vocabulary.
 
 import { execFileSync } from 'child_process'
+import type { MultiplexerConfig } from '../config/types.js'
 import { withRaisedFdLimit } from '../shared/spawn-env.js'
 import { hasFreeze, tmuxCreateSession, tmuxServerState, tmuxSessionState, tmuxSync, tmuxTimedOut, TMUX_HOLD_MS, windowActivity, windowActivitySync } from './tmux.js'
 
@@ -112,6 +113,13 @@ export const tmuxMultiplexer: Multiplexer = {
   },
   attachCommand: name => ['tmux', 'attach', '-t', name],
   timedOut: tmuxTimedOut,
+}
+
+/** The multiplexer `[multiplexer]` names, tmux when it names none. Throws when the build has no backend for it. */
+export function selectMultiplexer(config?: MultiplexerConfig): Multiplexer {
+  const kind = config?.kind ?? 'tmux'
+  if (kind === 'tmux') return tmuxMultiplexer
+  throw Error(`the ${kind} multiplexer is not available in this build`)
 }
 
 let current: Multiplexer = tmuxMultiplexer
