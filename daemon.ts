@@ -259,7 +259,7 @@ import { pollActivityOnce } from './daemon/reply-guard.js'
 import { flushAllHeld } from './daemon/typed-delivery.js'
 import { probeAllSessions, mainStuckCause } from './daemon/pane-probe.js'
 import { safeSend } from './daemon/util.js'
-import { multiplexer } from './daemon/multiplexer.js'
+import { multiplexer, selectMultiplexer, setMultiplexer } from './daemon/multiplexer.js'
 
 // ---------------------------------------------------------------------------
 // Recovery report on reconnect
@@ -438,7 +438,20 @@ async function backfillArtifacts(): Promise<void> {
 // PR watcher — polls GitHub for new PR comments/reviews
 // ---------------------------------------------------------------------------
 
-startHydraConfig({ alert: notifyOperator })
+// The multiplexer is chosen once, here: surfaces already running are in it, so a later edit to [multiplexer] waits for a restart.
+// A hydra.toml that did not load names no multiplexer, so it is tmux, as with no file.
+const hydraLoad = startHydraConfig({ alert: notifyOperator })
+try {
+  setMultiplexer(selectMultiplexer(hydraLoad.ok ? hydraLoad.config.multiplexer : undefined))
+} catch (err) {
+  process.stderr.write(`daemon: ${err instanceof Error ? err.message : err}\n`)
+  process.exit(1)
+}
+process.stderr.write(`daemon: multiplexer ${multiplexer().kind}${hydraLoad.ok && hydraLoad.config.multiplexer?.host ? ` on ${hydraLoad.config.multiplexer.host}` : ''}\n`)
+onHydraConfigLoad(config => {
+  const wanted = config.multiplexer?.kind ?? 'tmux'
+  if (wanted !== multiplexer().kind) process.stderr.write(`daemon: hydra.toml now names the ${wanted} multiplexer, but this daemon runs ${multiplexer().kind}; restart the daemon to change it\n`)
+})
 startPrWatcher()
 startConversationTable()
 pruneEvents()

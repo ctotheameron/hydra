@@ -23,6 +23,12 @@ operator = "op"
 [main]
 model = "claude-opus-5-5[1m]"         # the model main starts with: a Claude alias (opus, sonnet, ...) or a full ID; main runs on Claude, so a Codex or omp alias is a load error (default: HYDRA_MODEL in .env, else hydra's default)
 
+# --- multiplexer: what the daemon, main and every session run in. Read once at boot: a change applies after a restart. ---
+
+[multiplexer]
+kind = "tmux"                         # "tmux" (the default) or "rex"
+# host = "pomme:7297"                 # rex only: the Rex server to run on, as `rex -S` takes it (default: this machine's own)
+
 # --- threads: what may be done to a thread. Read at each use, so an edit applies at once. ---
 
 [threads]
