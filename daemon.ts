@@ -259,7 +259,7 @@ import { pollActivityOnce } from './daemon/reply-guard.js'
 import { flushAllHeld } from './daemon/typed-delivery.js'
 import { probeAllSessions, mainStuckCause } from './daemon/pane-probe.js'
 import { safeSend } from './daemon/util.js'
-import { tmuxHasSession } from './daemon/tmux.js'
+import { multiplexer } from './daemon/multiplexer.js'
 
 // ---------------------------------------------------------------------------
 // Recovery report on reconnect
@@ -405,7 +405,7 @@ async function backfillArtifacts(): Promise<void> {
   let changedCount = 0
   let dirty = false
   for (const s of registry.values()) {
-    if (!tmuxHasSession(s.tmuxName)) continue
+    if (!multiplexer().has(s.tmuxName)) continue
     if (s.artifactsBackfilled) continue  // one-time scan — avoids a fetch-burst on every restart
     try {
       const msgs = await gateway.fetchMessages(s.threadId, 100)

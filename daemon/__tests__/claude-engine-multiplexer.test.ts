@@ -9,7 +9,7 @@ function recording(overrides: Partial<Multiplexer> = {}) {
   const rec = <K extends keyof Multiplexer>(name: K, result?: unknown) =>
     ((...args: unknown[]) => { calls.push([name, ...args]); return result }) as unknown as Multiplexer[K]
   const mux: Multiplexer = {
-    kind: 'rex',
+    kind: 'rex', holdMs: 5_000,
     serverState: rec('serverState', 'running'), state: rec('state', 'alive'), has: rec('has', true), list: rec('list', []),
     create: rec('create', 'alive'), kill: rec('kill'), capture: rec('capture', 'screen'), send: rec('send'), sendAsync: rec('sendAsync'),
     activityEpoch: rec('activityEpoch', 1_700_000_000), activityEpochAsync: rec('activityEpochAsync', 1_700_000_000),

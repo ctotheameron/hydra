@@ -19,7 +19,7 @@ import type { SessionInfo } from './sessions.js'
 import { notifyOperator } from './access.js'
 import { isSessionWorkingAsync } from './session-activity.js'
 import { fallbackDescription } from './util.js'
-import { isTmuxRecentlyActive } from './tmux.js'
+import { isRecentlyActive } from './multiplexer.js'
 import type { PaneVitals } from './vitals-snapshot.js'
 import { bridgeLifeDir, type BridgeLifeEvent } from '../shared/bridge-life.js'
 import { SPIN_CPU_PERCENT } from '../shared/constants.js'
@@ -128,7 +128,7 @@ function mainSubject(m: MainSubject): Subject {
     id: 'main',
     key: 'main',
     fallbackClaude: m.pid,
-    idle: async () => !(await isTmuxRecentlyActive(m.tmuxName)),
+    idle: async () => !(await isRecentlyActive(m.tmuxName)),
     entry: () => ({ name: `${m.tmuxName} (main)` }),
   }
 }

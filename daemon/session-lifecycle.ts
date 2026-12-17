@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve as resolvePath } from 'path'
 import { homedir, tmpdir } from 'os'
 import { gateway, PLATFORM, DEFAULT_SESSION_CHANNEL, CLAUDE_CONFIG, ENV_FILE, STATE_DIR } from './config.js'
 import { safeSend, formatSpawnLine, atomicWriteFileSync } from './util.js'
-import { tmuxHasSession, tmuxSync, tmuxTimedOut } from './tmux.js'
+import { multiplexer } from './multiplexer.js'
 import { nameHeldByAnother, occupancy, occupied } from './session-reachability.js'
 import { withThreadLock } from '../specialists/specialists.js'
 import { browserProfileProblem, managedMcpNameClashes, unreadableWorkdir } from '../config/write-confinement.js'
@@ -718,12 +718,12 @@ export async function killSession(info: SessionInfo, reason: string, opts?: { sk
       try {
         // Only kill if the tmux session isn't owned by a new session (name recycling)
         const currentOwner = [...registry.values()].find(s => s !== info && s.tmuxName === tmuxName)
-        if (!currentOwner && tmuxHasSession(tmuxName)) {
-          tmuxSync(['kill-session', '-t', tmuxName])
+        if (!currentOwner && multiplexer().has(tmuxName)) {
+          multiplexer().kill(tmuxName)
           process.stderr.write(`daemon: deferred kill caught lingering tmux session "${tmuxName}"\n`)
         }
       } catch (err) {
-        process.stderr.write(`daemon: deferred kill of "${tmuxName}" ${tmuxTimedOut(err) ? 'timed out: tmux not responding' : `failed: ${err instanceof Error ? err.message : err}`}; the session may linger\n`)
+        process.stderr.write(`daemon: deferred kill of "${tmuxName}" ${multiplexer().timedOut(err) ? 'timed out: tmux not responding' : `failed: ${err instanceof Error ? err.message : err}`}; the session may linger\n`)
       }
       killsInProgress.delete(info.sessionId)
     }, 3000)
@@ -1529,7 +1529,7 @@ export async function tryResume(dead: {
       if (!info) return null
 
       const verdict = classifyResumeFailure({
-        tmuxAlive: tmuxHasSession(info.tmuxName),
+        tmuxAlive: multiplexer().has(info.tmuxName),
         hasExitMarker: !!(info.exitFilePath && existsSync(info.exitFilePath)),
         hasExitFilePath: !!info.exitFilePath,
       })

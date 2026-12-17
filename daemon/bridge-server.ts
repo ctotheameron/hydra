@@ -22,7 +22,7 @@ import { sessionFlapAction, shouldHoldIncumbentMain } from './main-guard.js'
 import { buildAutopsy, logCorrelation, tailSpawnLog, buildCrashNotice, getVitalsSample } from './observability.js'
 import { clearInterceptsForSession } from './pane-probe.js'
 import { safeSend } from './util.js'
-import { tmuxSessionState, tmuxSync, TMUX_HOLD_MS } from './tmux.js'
+import { multiplexer } from './multiplexer.js'
 import { mainLaunchModel } from './main-session.js'
 import { clearIdleLimit, resumeIdleLimit } from './idle-limit.js'
 import { createMainBridgeCycle, formatReconnectLine, mainCloseRecordsReason } from './main-bridge-cycle.js'
@@ -168,7 +168,7 @@ function handleBridgeMessage(conn: BridgeConn, raw: string): void {
         if (action === 'kill') {
           if (info) {
             process.stderr.write(`daemon: circuit breaker: ${info.tmuxName} flapping (${FLAP_THRESHOLD}+ registrations in ${FLAP_WINDOW_MS / 1000}s) — killing session\n`)
-            try { tmuxSync(['kill-session', '-t', info.tmuxName]) } catch {}
+            try { multiplexer().kill(info.tmuxName) } catch {}
             markDead(info)
             void gateway.send(info.threadId, `⚠️ **${info.tmuxName}** killed by circuit breaker — bridge was flapping (${FLAP_THRESHOLD}+ reconnects in ${FLAP_WINDOW_MS / 1000}s). Use \`respawn\` to start fresh.`).catch(() => {})
           } else {
@@ -489,18 +489,18 @@ const deathCheckLogged = new Set<string>()
 function deferDeathCheck(sessionId: string, tmuxName: string): void {
   if (!deathCheckLogged.has(sessionId)) {
     deathCheckLogged.add(sessionId)
-    process.stderr.write(`daemon: death check for ${tmuxName}: tmux not responding; checking again every ${TMUX_HOLD_MS / 1000}s until it answers\n`)
+    process.stderr.write(`daemon: death check for ${tmuxName}: tmux not responding; checking again every ${multiplexer().holdMs / 1000}s until it answers\n`)
   }
   if (deathCheckArmed.has(sessionId)) return
   deathCheckArmed.add(sessionId)
-  deathCheckIO.later(() => { deathCheckArmed.delete(sessionId); void checkSessionDeath(sessionId) }, TMUX_HOLD_MS)
+  deathCheckIO.later(() => { deathCheckArmed.delete(sessionId); void checkSessionDeath(sessionId) }, multiplexer().holdMs)
 }
 
 export async function checkSessionDeath(sessionId: string): Promise<void> {
   const info = transport.has(sessionId) ? undefined : registry.get(sessionId)
   // Reconnected, gone, or already dead (a retry outlived another verdict): nothing left to decide.
   if (!info || info.deadAt) { deathCheckLogged.delete(sessionId); return }
-  const tmux = tmuxSessionState(info.tmuxName)
+  const tmux = multiplexer().state(info.tmuxName)
   // A tmux that doesn't answer says nothing about the session.
   if (tmux === 'not responding') return deferDeathCheck(sessionId, info.tmuxName)
   deathCheckLogged.delete(sessionId)

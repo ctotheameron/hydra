@@ -5,8 +5,9 @@
 //
 // Key names are tmux's ('Enter', 'Escape', 'C-c'): every backend takes that vocabulary.
 
+import { execFileSync } from 'child_process'
 import { withRaisedFdLimit } from '../shared/spawn-env.js'
-import { tmuxCreateSession, tmuxServerState, tmuxSessionState, tmuxSync, tmuxTimedOut, windowActivity, windowActivitySync } from './tmux.js'
+import { hasFreeze, tmuxCreateSession, tmuxServerState, tmuxSessionState, tmuxSync, tmuxTimedOut, TMUX_HOLD_MS, windowActivity, windowActivitySync } from './tmux.js'
 
 /** A surface as its multiplexer reports it: `dead` only when it answered that the surface isn't there. */
 export type SurfaceState = 'alive' | 'dead' | 'not responding'
@@ -21,10 +22,14 @@ export type CreateOptions = { timeout?: number }
 export type CaptureOptions = {
   /** Lines of scrollback above the visible screen. Omit for the visible screen only. */
   lines?: number
+  /** Keep the colors and styles, as escape sequences. */
+  ansi?: boolean
 }
 
 export interface Multiplexer {
   readonly kind: 'tmux' | 'rex'
+  /** How long after one call timed out the multiplexer is not asked to read, and so when a retry is worth making. */
+  readonly holdMs: number
   /** The multiplexer's server as `hydra health` reports it. */
   serverState(): ServerState
   /** A surface's state. `not responding` is not `dead`: callers act on `dead` for good. */
@@ -60,6 +65,7 @@ const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
 export const tmuxMultiplexer: Multiplexer = {
   kind: 'tmux',
+  holdMs: TMUX_HOLD_MS,
   serverState: tmuxServerState,
   state: tmuxSessionState,
   has: name => tmuxSessionState(name) !== 'dead',
@@ -75,7 +81,7 @@ export const tmuxMultiplexer: Multiplexer = {
   },
   capture(name, opts = {}) {
     const range = opts.lines === undefined ? [] : ['-S', `-${opts.lines}`]
-    return tmuxSync(['capture-pane', '-t', name, '-p', ...range]).trimEnd()
+    return tmuxSync(['capture-pane', '-t', name, '-p', ...(opts.ansi ? ['-e'] : []), ...range]).trimEnd()
   },
   send(name, input, opts) {
     const send = (args: string[]) => tmuxSync(['send-keys', '-t', name, ...args], { timeout: opts?.timeout })
@@ -118,4 +124,40 @@ export function multiplexer(): Multiplexer {
 /** Picks the multiplexer for the process. With no argument, tmux again. */
 export function setMultiplexer(m: Multiplexer = tmuxMultiplexer): void {
   current = m
+}
+
+/** Whether `freeze`, the renderer surfaceScreenshot needs, is installed. */
+export { hasFreeze }
+
+/**
+ * A surface as a PNG at `outPath`: its styled screen, rendered by `freeze` (which must be installed). Throws if
+ * either fails. `freeze` keeps its own 10 s: it renders, it does not wait on the multiplexer.
+ */
+export function surfaceScreenshot(name: string, outPath: string): void {
+  const ansi = multiplexer().capture(name, { ansi: true })
+  execFileSync('freeze', ['-o', outPath, '--language', 'bash'], { input: ansi, stdio: 'pipe', timeout: 10_000, killSignal: 'SIGKILL' })
+}
+
+const ageS = (epoch: number) => Date.now() / 1000 - epoch
+
+/** Active within the last `thresholdSeconds`; a failed lookup reads as not active. */
+export function isRecentlyActiveSync(name: string, thresholdSeconds = 60): boolean {
+  const epoch = multiplexer().activityEpoch(name)
+  return epoch !== null && ageS(epoch) < thresholdSeconds
+}
+
+export async function isRecentlyActive(name: string, thresholdSeconds = 60): Promise<boolean> {
+  const epoch = await multiplexer().activityEpochAsync(name)
+  return epoch !== null && ageS(epoch) < thresholdSeconds
+}
+
+/** Silent for MORE than `seconds`: true only when the multiplexer answered. A failed lookup is unknown, not silence. */
+export function silentLongerThanSync(name: string, seconds: number): boolean {
+  const epoch = multiplexer().activityEpoch(name)
+  return epoch !== null && ageS(epoch) > seconds
+}
+
+export async function silentLongerThan(name: string, seconds: number): Promise<boolean> {
+  const epoch = await multiplexer().activityEpochAsync(name)
+  return epoch !== null && ageS(epoch) > seconds
 }

@@ -12,7 +12,7 @@
  */
 import { transport } from './bridge-transport.js'
 import { registry } from './sessions.js'
-import { tmuxHasSession } from './tmux.js'
+import { multiplexer } from './multiplexer.js'
 import { awakeSince } from '../shared/resume.js'
 
 /** The one grace window: how long a running session may go without a bridge before it counts as orphaned. */
@@ -76,7 +76,7 @@ export function occupancy(
   if (transport.has(info.sessionId)) return 'connected'
   if (nameHeldByAnother(info, records)) return 'dead'
   return classifyOccupancy({
-    running: info.adapter ? info.adapter.isAlive(info) : tmuxHasSession(info.tmuxName),
+    running: info.adapter ? info.adapter.isAlive(info) : multiplexer().has(info.tmuxName),
     connected: false,
     waitMs: bridgeWaitMs(info.createdAt, now),
     givenUp: !!info.deadAt,

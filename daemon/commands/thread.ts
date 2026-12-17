@@ -9,7 +9,7 @@ import type { SessionInfo } from '../sessions.js'
 import { COUNT_EMOJI, emojiOf, emojiOfName } from '../anchor-state.js'
 import { debouncedRefreshListDisplay } from './status.js'
 import { fallbackDescription, formatDuration, reportError, safeSend } from '../util.js'
-import { hasFreeze, paneScreenshot, tmuxHasSession, tmuxSync } from '../tmux.js'
+import { hasFreeze, multiplexer, surfaceScreenshot } from '../multiplexer.js'
 import { destroyThread } from '../destroy.js'
 import { emit } from "../event-bus.js"
 import { getTemplate, buildTemplateSpawnOpts } from '../templates.js'
@@ -80,8 +80,8 @@ export async function handleForkIntercept(msg: InboundMessage, description?: str
   if (adapterFor(info).recoveryPlan(info, { discover: sourceEngine === targetEngine }).learnedId) registry.persist()
 
   const provider = adapterFor(info)
-  if (!tmuxHasSession(info.tmuxName)) provider.surface(info)
-  if (!tmuxHasSession(info.tmuxName) && occupancy(info) === 'dead') {
+  if (!multiplexer().has(info.tmuxName)) provider.surface(info)
+  if (!multiplexer().has(info.tmuxName) && occupancy(info) === 'dead') {
     void gateway.react(msg.channelId, msg.id, '❌').catch(() => {})
     void gateway.send(msg.channelId, `Cannot fork — **${info.tmuxName}** is no longer running.`, { replyTo: msg.id }).catch(() => {})
     return
@@ -483,7 +483,7 @@ async function sendPeek(msg: InboundMessage, name: string, target: string | null
   if (hasFreeze()) {
     const outPath = join(tmpdir(), `hydra-peek-${name}-${Date.now()}.png`)
     try {
-      paneScreenshot(target, outPath)
+      surfaceScreenshot(target, outPath)
       await gateway.send(msg.channelId, head, { files: [outPath], replyTo: msg.id })
       try { unlinkSync(outPath) } catch {}
       return
@@ -495,7 +495,7 @@ async function sendPeek(msg: InboundMessage, name: string, target: string | null
 
   // Fallback: text capture
   try {
-    const text = tmuxSync(['capture-pane', '-t', target, '-p', '-S', '-60']).trimEnd()
+    const text = multiplexer().capture(target, { lines: 60 })
     await safeSend(msg.channelId, `${head}\n\`\`\`\n${(text || '(empty)').slice(-1800)}\n\`\`\``, { replyTo: msg.id })
   } catch (err) {
     await reportError(msg.channelId, msg.id, 'peek', `capture failed: ${err}`)

@@ -7,7 +7,7 @@
 
 import type { SessionInfo } from './sessions.js'
 import type { LiveState } from './engines/engine-adapter.js'
-import { isTmuxRecentlyActive, isTmuxRecentlyActiveSync, tmuxSilentLongerThan, tmuxSilentLongerThanSync } from './tmux.js'
+import { isRecentlyActive, isRecentlyActiveSync, silentLongerThan, silentLongerThanSync } from './multiplexer.js'
 
 function read(info: SessionInfo): { live: LiveState | null; limitS?: number; background?: boolean } {
   try {
@@ -18,8 +18,8 @@ function read(info: SessionInfo): { live: LiveState | null; limitS?: number; bac
 
 export function isSessionWorking(info: SessionInfo): boolean {
   const { live, limitS } = read(info)
-  if (live === 'working' && limitS) return !tmuxSilentLongerThanSync(info.tmuxName, limitS) // a failed lookup keeps the claim
-  return live ? live === 'working' : isTmuxRecentlyActiveSync(info.tmuxName)
+  if (live === 'working' && limitS) return !silentLongerThanSync(info.tmuxName, limitS) // a failed lookup keeps the claim
+  return live ? live === 'working' : isRecentlyActiveSync(info.tmuxName)
 }
 
 export async function isSessionWorkingAsync(info: SessionInfo): Promise<boolean> {
@@ -29,6 +29,6 @@ export async function isSessionWorkingAsync(info: SessionInfo): Promise<boolean>
 /** `background`: the engine says work it started is still running between turns (see Turn.backgroundWork). */
 export async function sessionLiveAsync(info: SessionInfo): Promise<{ live: LiveState | null; working: boolean; background?: boolean }> {
   const { live, limitS, background } = read(info)
-  if (live === 'working' && limitS) return { live, working: !(await tmuxSilentLongerThan(info.tmuxName, limitS)), ...(background && { background }) }
-  return { live, working: live ? live === 'working' : await isTmuxRecentlyActive(info.tmuxName), ...(background && { background }) }
+  if (live === 'working' && limitS) return { live, working: !(await silentLongerThan(info.tmuxName, limitS)), ...(background && { background }) }
+  return { live, working: live ? live === 'working' : await isRecentlyActive(info.tmuxName), ...(background && { background }) }
 }
