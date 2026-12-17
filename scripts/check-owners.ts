@@ -55,6 +55,8 @@ export const RULES: Rule[] = [
       'daemon/engines/claude-engine.ts', 'daemon/engines/codex-engine-adapter.ts', 'daemon/recovery.ts',
       'daemon/session-lifecycle.ts', 'daemon/session-reachability.ts', 'daemon/bridge-server.ts', 'daemon/cli-handler.ts',
       'daemon/sessions.ts',
+      // The tmux backend of the Multiplexer interface (daemon/multiplexer.ts) is where those two readers are exposed as state() and has().
+      'daemon/multiplexer.ts',
     ],
     tests: false, ts: true,
     why: 'liveness is occupancy() in session-reachability.ts (the adapter decides)',

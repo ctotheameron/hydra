@@ -154,7 +154,7 @@ export function tmuxWindowActivity(target: string): number {
 
 // window_activity epoch (seconds) of a tmux target, or null when tmux could not answer (error,
 // timeout, unparsable). Callers decide what "unknown" means.
-function windowActivitySync(name: string): number | null {
+export function windowActivitySync(name: string): number | null {
   try {
     const epoch = parseInt(tmuxSync(windowActivityArgs(name)).trim(), 10)
     return isNaN(epoch) ? null : epoch
@@ -162,7 +162,7 @@ function windowActivitySync(name: string): number | null {
 }
 
 // async: outside the hold, never blocks the loop.
-async function windowActivity(name: string): Promise<number | null> {
+export async function windowActivity(name: string): Promise<number | null> {
   try {
     const { stdout } = await new Promise<{ stdout: string }>((resolve, reject) => {
       // SIGKILL: a child that ignored the default SIGTERM would leave this pending past its timeout.
