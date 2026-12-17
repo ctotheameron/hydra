@@ -9,6 +9,7 @@ import {
   compileCheck, killOrphanBytes, hasOrphanBytes, appendLog, shq,
   waitForSocket, buildDaemonEnvs, pinnedBun, pinnedBunVersion, requireSpawnCwd, probeDaemonHealth, byteModel,
 } from './helpers.js'
+import { multiplexer } from '../daemon/multiplexer.js'
 import { isKnownModel, SPIN_CPU_PERCENT } from '../shared/constants.js'
 import { modsExport, syncMods } from '../shared/mods.js'
 import { checkDaemonCpu } from './watchdog-cpu.js'
@@ -345,8 +346,7 @@ async function validateModuleGraph(cfg: HydraConfig): Promise<{ ok: boolean; err
     if (!socketReady) {
       let paneOutput = ''
       try {
-        paneOutput = execFileSync('tmux', ['capture-pane', '-t', probeTmux, '-p'],
-          { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim()
+        paneOutput = multiplexer().capture(probeTmux).trim()
       } catch {}
       const lastLine = paneOutput.split('\n').filter(l => l.trim()).pop() ?? 'probe failed to start'
       return { ok: false, error: lastLine }
@@ -374,11 +374,12 @@ export async function lifecycleWatchdog(platform: string): Promise<void> {
   const staleSeconds = 300
   const now = Math.floor(Date.now() / 1000)
 
+  const muxBin = multiplexer().kind
   try {
-    execFileSync('tmux', ['-V'], { stdio: 'pipe', env: process.env as Record<string, string> })
+    execFileSync(muxBin, [muxBin === 'rex' ? 'version' : '-V'], { stdio: 'pipe', env: process.env as Record<string, string> })
   } catch (err: any) {
     if (err?.code === 'ENOENT') {
-      appendLog(cfg.watchdogLog, `ERROR: tmux not found in PATH (${process.env.PATH})`)
+      appendLog(cfg.watchdogLog, `ERROR: ${muxBin} not found in PATH (${process.env.PATH})`)
       process.exit(1)
     }
   }
@@ -513,7 +514,7 @@ export async function lifecyclePreflight(platform: string): Promise<void> {
   console.log(`  config dir: ${cfg.configDir}`)
   console.log()
 
-  const toolChecks: [string, string[]][] = [['bun', ['--version']], ['tmux', ['-V']], ['claude', ['--version']]]
+  const toolChecks: [string, string[]][] = [['bun', ['--version']], multiplexer().kind === 'rex' ? ['rex', ['version']] : ['tmux', ['-V']], ['claude', ['--version']]]
   for (const [cmd, args] of toolChecks) {
     try {
       execFileSync(cmd, args, { stdio: 'pipe', env: process.env as Record<string, string> })

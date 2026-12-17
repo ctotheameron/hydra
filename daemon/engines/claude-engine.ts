@@ -623,7 +623,7 @@ export class ClaudeEngine implements EngineAdapter {
   }
 
   async interrupt(info: SessionInfo): Promise<void> {
-    multiplexer().sendAsync(info.tmuxName, { keys: ['Escape'] })
+    void multiplexer().sendAsync(info.tmuxName, { keys: ['Escape'] })
   }
 
   detectBlockingState(_info: ClaudeSubject, tailText: string): BlockingState | null {

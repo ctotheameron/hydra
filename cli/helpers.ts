@@ -4,7 +4,9 @@ import { join, dirname, basename } from 'path'
 import { homedir } from 'os'
 import { execSync, execFileSync } from 'child_process'
 import { resolveLaunchModel, spawnModel, TRANSCRIBE_TMUX, byteTmuxName, claudeConfigDir, platformStateDir } from '../shared/constants.js'
-import { tmuxNewSession, captureSpawnVars, withRaisedFdLimit } from '../shared/spawn-env.js'
+import { captureSpawnVars } from '../shared/spawn-env.js'
+import { multiplexer, selectMultiplexer, setMultiplexer } from '../daemon/multiplexer.js'
+import type { MultiplexerConfig } from '../config/types.js'
 import { callerClaim } from '../shared/caller.js'
 import { scrubTokenVarsInFile } from '../config/token-vars.js'
 import { sourceEnvFiles, parseEnvLine } from '../shared/env-parse.js'
@@ -127,6 +129,7 @@ export function resolveConfig(platform?: string): HydraConfig {
     : process.env.HYDRA_STATE_DIR ?? process.env.DISCORD_STATE_DIR ?? platformStateDir(platform)
 
   const { configDir, spawnCwd, spawnCwdBlank } = sourceStateDirEnv(stateDir)
+  selectCliMultiplexer({ stateDir, platform, configDir })
 
   return {
     platform,
@@ -183,27 +186,49 @@ function execEnv(): Record<string, string | undefined> {
   return process.env as Record<string, string | undefined>
 }
 
-export function tmuxExists(name: string): boolean {
+/** The `[multiplexer]` table of the state dir's hydra.toml. Read on its own when the rest of the file does not load, as the daemon keeps its last good config through. */
+export function multiplexerConfig(cfg: Pick<HydraConfig, 'stateDir' | 'platform' | 'configDir'>): MultiplexerConfig | undefined {
+  let text: string
+  try { text = readFileSync(join(cfg.stateDir, 'hydra.toml'), 'utf8') } catch { return undefined }
+  const r = loadHydraConfig(text, systemEnv(SESSION_NAMES, cfg.stateDir, statePlatform(cfg.stateDir, undefined, cfg.platform), cfg.configDir))
+  if (r.ok) return r.config.multiplexer
   try {
-    execFileSync('tmux', ['has-session', '-t', name], { stdio: 'pipe', env: execEnv() })
-    return true
-  } catch { return false }
+    const own = (Bun.TOML.parse(text) as Record<string, unknown>).multiplexer as Record<string, unknown> | undefined
+    if (own?.kind === 'rex') return { kind: 'rex', ...(typeof own.host === 'string' && own.host ? { host: own.host } : {}) }
+  } catch { /* not TOML at all */ }
+  return undefined
+}
+
+/** Points the CLI at the multiplexer hydra.toml names, as the daemon does at boot. Tmux needs no selecting. */
+export function selectCliMultiplexer(cfg: Pick<HydraConfig, 'stateDir' | 'platform' | 'configDir'>): void {
+  const config = multiplexerConfig(cfg)
+  if (!config || config.kind === 'tmux') return
+  try { setMultiplexer(selectMultiplexer(config)) } catch (err) {
+    console.error(`error: ${(err as Error).message}`)
+    process.exit(1)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Surface helpers: the multiplexer's session calls, with the CLI's own bounds
+// ---------------------------------------------------------------------------
+
+export function tmuxExists(name: string): boolean {
+  try { return multiplexer().state(name) === 'alive' } catch { return false }
 }
 
 export function tmuxKill(name: string): void {
-  try { execFileSync('tmux', ['kill-session', '-t', name], { stdio: 'pipe', env: execEnv() }) } catch {}
+  try { multiplexer().kill(name) } catch {}
 }
 
 export function tmuxSpawn(name: string, command: string): void {
   // Its own, longer bound: the CLI has no event loop to protect, only an operator waiting on `hydra start`.
-  tmuxNewSession(['-d', '-s', name, withRaisedFdLimit(command)], { timeout: 30_000, killSignal: 'SIGKILL' })
+  multiplexer().create(name, command, { timeout: 30_000 })
 }
 
 export function tmuxSessionAge(name: string): number | null {
-  try {
-    const created = execFileSync('tmux', ['display-message', '-t', name, '-p', '#{session_created}'], { stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf-8', env: execEnv() }).trim()
-    return Math.floor(Date.now() / 1000) - parseInt(created)
-  } catch { return null }
+  const created = multiplexer().createdEpoch(name)
+  return created === null ? null : Math.floor(Date.now() / 1000) - created
 }
 
 // ---------------------------------------------------------------------------

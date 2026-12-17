@@ -8,12 +8,11 @@
 // Injectable seams: capturePaneTail, getWindowActivity, sendKeys, readFile
 // are replaceable for testing.
 
-import { execFile } from 'child_process'
 import { occupancy, type Occupancy } from './session-reachability.js'
-import { promisify } from 'util'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { registry } from './sessions.js'
+import { multiplexer } from './multiplexer.js'
 import type { SessionInfo } from './sessions.js'
 import { gateway, PLATFORM, DEFAULT_SESSION_CHANNEL } from './config.js'
 import { loadAccess, operatorIds } from './access.js'
@@ -24,7 +23,6 @@ import { blockedReason, readClaudeStatus, type ClaudeLiveStatus } from './engine
 import { reportUsage, type UsageReading } from './usage-alerts.js'
 import { transcriptPathFor } from './usage.js'
 
-const execFileAsync = promisify(execFile)
 
 // ---------------------------------------------------------------------------
 // Types
@@ -99,31 +97,16 @@ export type PaneProbeIO = {
 }
 
 const defaultIO: PaneProbeIO = {
-  async capturePaneTail(tmuxName, lines) {
-    try {
-      const { stdout } = await execFileAsync(
-        'tmux', ['capture-pane', '-t', tmuxName, '-p', '-J', '-S', `-${lines}`],
-        { timeout: 5000 },
-      )
-      return stdout.trimEnd()
-    } catch { return null }
+  capturePaneTail(tmuxName, lines) {
+    return multiplexer().captureAsync(tmuxName, { lines, join: true })
   },
 
   async getWindowActivity(tmuxName) {
-    try {
-      const { stdout } = await execFileAsync(
-        'tmux', ['display', '-t', tmuxName, '-p', '#{window_activity}'],
-        { timeout: 2000 },
-      )
-      return parseInt(stdout.trim(), 10) || null
-    } catch { return null }
+    return (await multiplexer().activityEpochAsync(tmuxName)) || null
   },
 
-  async sendKeys(tmuxName, ...keys) {
-    try {
-      await execFileAsync('tmux', ['send-keys', '-t', tmuxName, ...keys], { timeout: 3000 })
-      return true
-    } catch { return false }
+  sendKeys(tmuxName, ...keys) {
+    return multiplexer().sendAsync(tmuxName, { keys })
   },
 
   readFile(path) {
@@ -139,14 +122,8 @@ const defaultIO: PaneProbeIO = {
     return Array.isArray(content) ? content.find((c: any) => c.type === 'text')?.text ?? '' : ''
   },
 
-  async pastePrompt(tmuxName, text, opts) {
-    const buffer = opts?.buffer ?? 'hydra-resend'
-    try {
-      await execFileAsync('tmux', ['set-buffer', '-b', buffer, text], { timeout: 3000 })
-      await execFileAsync('tmux', ['paste-buffer', '-p', '-d', '-b', buffer, '-t', tmuxName], { timeout: 3000 })
-      await execFileAsync('tmux', ['send-keys', '-t', tmuxName, 'Enter'], { timeout: 3000 })
-      return true
-    } catch { return false }
+  pastePrompt(tmuxName, text, opts) {
+    return multiplexer().paste(tmuxName, text, opts)
   },
 
   now: () => Date.now(),

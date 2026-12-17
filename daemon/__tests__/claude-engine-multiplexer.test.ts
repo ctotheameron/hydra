@@ -11,7 +11,8 @@ function recording(overrides: Partial<Multiplexer> = {}) {
   const mux: Multiplexer = {
     kind: 'rex', holdMs: 5_000,
     serverState: rec('serverState', 'running'), state: rec('state', 'alive'), has: rec('has', true), list: rec('list', []),
-    create: rec('create', 'alive'), kill: rec('kill'), capture: rec('capture', 'screen'), send: rec('send'), sendAsync: rec('sendAsync'),
+    create: rec('create', 'alive'), kill: rec('kill'), capture: rec('capture', 'screen'), captureAsync: rec('captureAsync', Promise.resolve('screen')),
+    send: rec('send'), sendAsync: rec('sendAsync', Promise.resolve(true)), paste: rec('paste', Promise.resolve(true)),
     activityEpoch: rec('activityEpoch', 1_700_000_000), activityEpochAsync: rec('activityEpochAsync', 1_700_000_000),
     createdEpoch: rec('createdEpoch', 1_690_000_000), rootPid: rec('rootPid', 4242), recordOutput: rec('recordOutput'),
     attachCommand: name => ['rex', 'attach', name], timedOut: err => (err as { code?: string }).code === 'ETIMEDOUT',

@@ -10,6 +10,7 @@ import {
   type InstallOpts,
 } from './lifecycle.js'
 import { peek } from './peek.js'
+import { multiplexer } from '../daemon/multiplexer.js'
 import { ROUTE_USAGE, routeFlags } from '../routing/route-request.js'
 import { migrateCommand } from './migrate.js'
 import { browserMain } from './browser.js'
@@ -665,8 +666,13 @@ async function main(): Promise<void> {
         console.error(`error: session "${name}" has no attachable surface — is it still running?`)
         process.exit(1)
       }
+      const attach = multiplexer().attachCommand(target)
+      if (!attach) {
+        console.error(`"${name}" runs in ${multiplexer().kind}, which has no terminal to attach here: open session "${target}" in the Rex app`)
+        process.exit(1)
+      }
       const { spawnSync } = await import('child_process')
-      process.exit(spawnSync('tmux', ['attach', '-t', target], { stdio: 'inherit' }).status ?? 1)
+      process.exit(spawnSync(attach[0]!, attach.slice(1), { stdio: 'inherit' }).status ?? 1)
     }
 
     default:

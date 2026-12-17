@@ -1,5 +1,6 @@
 import { execSync } from 'child_process'
 import { tmuxNewSession } from '../shared/spawn-env.js'
+import { multiplexer } from '../daemon/multiplexer.js'
 import { randomUUID } from 'crypto'
 import { resolveSocket, sendRequest, shq, tmuxExists, tmuxKill } from './helpers.js'
 
@@ -127,6 +128,10 @@ async function byDaemonName(socketPath: string, name: string, sessions: SessionE
 }
 
 export async function peek(args: string[], daemonName?: string): Promise<void> {
+  if (multiplexer().kind !== 'tmux') {
+    console.error(`error: hydra peek links tmux windows together, and this install's multiplexer is ${multiplexer().kind}: open the sessions in the Rex app`)
+    peekIO.exit(1)
+  }
   const socketPath = peekIO.resolveSocket(daemonName)
   const sessions = await getLiveSessions(socketPath)
 

@@ -106,12 +106,28 @@ export function createRexMultiplexer(opts: { host?: string; bin?: string; seam?:
     return value
   }
 
-  const rawCapture = (name: string, ansi: boolean) => rex(['capture', '-s', name, '--trim', ...(ansi ? ['--format', 'vt'] : [])], { timeout: 5_000 })
+  const captureArgs = (name: string, o: CaptureOptions) =>
+    ['capture', '-s', name, '--trim', ...(o.ansi ? ['--format', 'vt'] : []), ...(o.join ? ['--unwrap'] : [])]
+  const rawCapture = (name: string, o: CaptureOptions) => rex(captureArgs(name, o), { timeout: 5_000 })
 
   function capture(name: string, o: CaptureOptions = {}): string {
-    const text = rawCapture(name, !!o.ansi).trimEnd()
+    const text = rawCapture(name, o).trimEnd()
     const take = terminalRows(name) + (o.lines ?? 0)
     return text.split('\n').slice(-take).join('\n')
+  }
+
+  /** One rex command off the loop: its stdout, or null when it failed or was killed at `timeout`. */
+  function rexAsync(args: string[], o: { timeout: number; input?: string; autostart?: boolean }): Promise<string | null> {
+    return new Promise(resolve => {
+      const child = execFile(bin, argv(args, o), { encoding: 'utf8', timeout: o.timeout + 500, killSignal: 'SIGKILL', maxBuffer: 256 * 1024 * 1024 },
+        (err, stdout) => resolve(err ? null : stdout))
+      child.stdin?.on('error', () => {})
+      child.stdin?.end(o.input)
+    })
+  }
+
+  async function sendKeysAsync(name: string, keys: string[]): Promise<boolean> {
+    return (await rexAsync(['send-key', '-s', name, ...keys], { timeout: 3_000 })) !== null
   }
 
   function noteScreen(name: string, text: string): number {
@@ -161,16 +177,29 @@ export function createRexMultiplexer(opts: { host?: string; bin?: string; seam?:
       if (text !== undefined) rex(['send', '-s', name], { input: text, timeout })
       rex(['send-key', '-s', name, ...keys], { timeout })
     },
-    sendAsync(name, input) {
+    async sendAsync(name, input) {
       const { text, keys } = keysOf(input)
-      const base = [...(opts.host ? ['-S', opts.host] : []), '--autostart=false']
-      const keysCall = () => { void Bun.spawn([bin, ...base, 'send-key', '-s', name, ...keys], { stdio: ['pipe', 'pipe', 'pipe'] }) }
-      if (text === undefined) return keysCall()
-      const typing = Bun.spawn([bin, ...base, 'send', '-s', name], { stdin: new TextEncoder().encode(text), stdout: 'ignore', stderr: 'ignore' })
-      void typing.exited.then(keysCall)
+      if (text !== undefined && (await rexAsync(['send', '-s', name], { timeout: 3_000, input: text })) === null) return false
+      return sendKeysAsync(name, keys)
+    },
+    async captureAsync(name, o = {}) {
+      const text = await rexAsync(captureArgs(name, o), { timeout: 5_000 })
+      if (text === null) return null
+      const rows = o.lines === undefined ? 0 : o.lines
+      return rows ? text.trimEnd().split('\n').slice(-rows).join('\n') : text.trimEnd()
+    },
+    async paste(name, text) {
+      const blocks = await rexAsync(['block', 'ls', '-s', name, '--json'], { timeout: 3_000 })
+      if (blocks === null) return false
+      let blockId: string | undefined
+      try { blockId = (JSON.parse(blocks) as { blocks?: { block_id?: string }[] }).blocks?.[0]?.block_id } catch { return false }
+      if (!blockId) return false
+      const event = JSON.stringify({ block_id: blockId, event: { type: 'paste', payload: { text } } })
+      if ((await rexAsync(['api', 'call', '-s', name, 'block.event', event], { timeout: 3_000 })) === null) return false
+      return sendKeysAsync(name, ['enter'])
     },
     activityEpoch(name) {
-      try { return noteScreen(name, rawCapture(name, false)) } catch { return null }
+      try { return noteScreen(name, rawCapture(name, {})) } catch { return null }
     },
     activityEpochAsync(name) {
       return new Promise(resolve => {
