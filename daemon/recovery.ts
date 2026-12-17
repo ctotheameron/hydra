@@ -12,7 +12,7 @@ import { emojiOfName } from './anchor-state.js'
 import type { ThreadMetadata, ThreadSessionEntry, SessionInfo, SpawnOpts, SpawnResult } from './sessions.js'
 import { carryOver, doSpawnSession, killSession, tryResume, tryRespawn, RECOVERY_REVERIFY_GUARD } from './session-lifecycle.js'
 import { baseNameFromBranch, safeSend } from './util.js'
-import { tmuxSessionState, TMUX_HOLD_MS } from './tmux.js'
+import { multiplexer } from './multiplexer.js'
 import { occupancy, occupied } from './session-reachability.js'
 import { parsePrUrl, retargetWatches, unwatchBySession } from '../connectors/github/pr-watch.js'
 import { checkUnpushedCommits, reattachWorktree } from './worktree-manager.js'
@@ -737,7 +737,7 @@ export async function autoRecoverAfterBoot(gapMs?: number, only?: ReadonlySet<st
     && threadRegistry.has(info.threadId)
     && (!only || only.has(info.sessionId)),
   )
-  const state = new Map(candidates.map(info => [info, tmuxSessionState(info.tmuxName)]))
+  const state = new Map(candidates.map(info => [info, multiplexer().state(info.tmuxName)]))
   const deferred = candidates.filter(info => state.get(info) === 'not responding')
   try {
     await revive(candidates.filter(info => state.get(info) === 'dead'), gapMs)
@@ -745,11 +745,11 @@ export async function autoRecoverAfterBoot(gapMs?: number, only?: ReadonlySet<st
     if (deferred.length > 0 && only) {
       process.stderr.write(`daemon: auto-recover: tmux still not responding; ${deferred.length} dead record(s) left dead; \`recover\` or the next boot retries them\n`)
     } else if (deferred.length > 0) {
-      process.stderr.write(`daemon: auto-recover: tmux not responding; ${deferred.length} dead record(s) deferred to one more pass in ${TMUX_HOLD_MS / 1000}s\n`)
+      process.stderr.write(`daemon: auto-recover: tmux not responding; ${deferred.length} dead record(s) deferred to one more pass in ${multiplexer().holdMs / 1000}s\n`)
       const ids = new Set(deferred.map(info => info.sessionId))
       recoveryDeps.later(() => autoRecoverAfterBoot(gapMs, ids).catch(err => {
         process.stderr.write(`daemon: auto-recovery failed: ${err instanceof Error ? err.message : err}\n`)
-      }), TMUX_HOLD_MS)
+      }), multiplexer().holdMs)
     }
   }
 }

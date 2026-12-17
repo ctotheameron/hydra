@@ -446,10 +446,6 @@
     ],
     [
       "daemon",
-      "daemon_tmux"
-    ],
-    [
-      "daemon",
       "daemon_session-health"
     ],
     [
@@ -475,10 +471,6 @@
     [
       "daemon_sessions",
       "daemon_util"
-    ],
-    [
-      "daemon_sessions",
-      "daemon_tmux"
     ],
     [
       "daemon_sessions",
@@ -551,10 +543,6 @@
     [
       "daemon_bridge-dispatch",
       "daemon_util"
-    ],
-    [
-      "daemon_bridge-dispatch",
-      "daemon_tmux"
     ],
     [
       "daemon_bridge-dispatch",
@@ -658,10 +646,6 @@
     ],
     [
       "daemon_bridge-server",
-      "daemon_tmux"
-    ],
-    [
-      "daemon_bridge-server",
       "daemon_idle-limit"
     ],
     [
@@ -698,10 +682,6 @@
     ],
     [
       "daemon_cli-handler",
-      "daemon_tmux"
-    ],
-    [
-      "daemon_cli-handler",
       "shared_constants"
     ],
     [
@@ -731,10 +711,6 @@
     [
       "daemon_session-lifecycle",
       "daemon_util"
-    ],
-    [
-      "daemon_session-lifecycle",
-      "daemon_tmux"
     ],
     [
       "daemon_session-lifecycle",
@@ -807,10 +783,6 @@
     [
       "daemon_recovery",
       "daemon_util"
-    ],
-    [
-      "daemon_recovery",
-      "daemon_tmux"
     ],
     [
       "daemon_recovery",
@@ -1015,10 +987,6 @@
     [
       "daemon_reply-guard",
       "daemon_util"
-    ],
-    [
-      "daemon_reply-guard",
-      "daemon_tmux"
     ],
     [
       "daemon_phase-budget",
@@ -1255,10 +1223,6 @@
     [
       "daemon_commands_thread",
       "daemon_util"
-    ],
-    [
-      "daemon_commands_thread",
-      "daemon_tmux"
     ],
     [
       "daemon_commands_thread",

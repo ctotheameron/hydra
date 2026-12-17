@@ -35,7 +35,7 @@ import { gateway } from './config.js'
 import { on } from './event-bus.js'
 import type { TurnOutcome } from './engines/engine-adapter.js'
 import { safeSend } from './util.js'
-import { hasFreeze, paneScreenshot, tmuxSync, tmuxWindowActivity } from './tmux.js'
+import { hasFreeze, multiplexer, surfaceScreenshot } from './multiplexer.js'
 import { probeByteTmuxName } from './pane-probe.js'
 import { blockedReason, readClaudeStatus } from './engines/claude-status.js'
 import { markYourTurn } from './home-status.js'
@@ -305,7 +305,7 @@ export function sessionsWithPendingReplies(): Set<string> {
 
 function capturePaneText(tmuxName: string, lines = 80): string | null {
   try {
-    return tmuxSync(['capture-pane', '-t', tmuxName, '-p', '-S', `-${lines}`]).trimEnd()
+    return multiplexer().capture(tmuxName, { lines })
   } catch { return null }
 }
 
@@ -313,7 +313,7 @@ function capturePaneScreenshot(tmuxName: string): string | null {
   if (!hasFreeze()) return null
   const outPath = join(tmpdir(), `hydra-pane-${tmuxName}-${Date.now()}.png`)
   try {
-    paneScreenshot(tmuxName, outPath)
+    surfaceScreenshot(tmuxName, outPath)
     return outPath
   } catch {
     return null
@@ -414,7 +414,11 @@ export type PollActivityDeps = {
 }
 
 const defaultPollDeps: PollActivityDeps = {
-  windowActivity: tmuxWindowActivity,
+  windowActivity: target => {
+    const epoch = multiplexer().activityEpoch(target)
+    if (epoch === null) throw new Error(`no activity reading for ${target}`)
+    return epoch
+  },
   findByName: (name) => registry.findByName(name),
 }
 

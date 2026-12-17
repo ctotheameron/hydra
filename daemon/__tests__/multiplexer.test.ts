@@ -1,7 +1,7 @@
 // The tmux backend of the Multiplexer interface: each call is the tmux command the daemon has always run.
 // Every call goes through the tmux seam, so no tmux is touched.
 import { describe, test, expect, afterEach } from 'bun:test'
-import { multiplexer, setMultiplexer, tmuxMultiplexer, type Multiplexer } from '../multiplexer.js'
+import { isRecentlyActive, isRecentlyActiveSync, multiplexer, setMultiplexer, silentLongerThan, silentLongerThanSync, tmuxMultiplexer, type Multiplexer } from '../multiplexer.js'
 import { _setTmuxForTesting } from '../tmux.js'
 
 function fakeTmux(answer: (args: string[]) => string = () => '') {
@@ -92,5 +92,34 @@ describe('tmuxMultiplexer', () => {
     tmuxMultiplexer.kill('a')
     expect(calls).toEqual([['kill-session', '-t', 'a']])
     expect(tmuxMultiplexer.attachCommand('a')).toEqual(['tmux', 'attach', '-t', 'a'])
+  })
+})
+
+describe('activity helpers', () => {
+  afterEach(() => { _setTmuxForTesting(); setMultiplexer() })
+  const ago = (seconds: number) => String(Math.floor(Date.now() / 1000) - seconds)
+
+  test('recently active and silent-longer-than read the set multiplexer, sync and async', async () => {
+    fakeTmux(() => ago(30) + '\n')
+    expect(isRecentlyActiveSync('a', 60)).toBe(true)
+    expect(isRecentlyActiveSync('a', 10)).toBe(false)
+    expect(silentLongerThanSync('a', 10)).toBe(true)
+    expect(silentLongerThanSync('a', 60)).toBe(false)
+    setMultiplexer({ ...tmuxMultiplexer, activityEpochAsync: async () => Math.floor(Date.now() / 1000) - 30 })
+    expect(await isRecentlyActive('a', 60)).toBe(true)
+    expect(await silentLongerThan('a', 10)).toBe(true)
+  })
+
+  test('a failed lookup is not active and not silence', async () => {
+    _setTmuxForTesting({ exec: (() => { throw new Error('no server') }) as any })
+    expect(isRecentlyActiveSync('a')).toBe(false)
+    expect(silentLongerThanSync('a', 1)).toBe(false)
+    setMultiplexer({ ...tmuxMultiplexer, activityEpochAsync: async () => null })
+    expect(await isRecentlyActive('a')).toBe(false)
+    expect(await silentLongerThan('a', 1)).toBe(false)
+  })
+
+  test('holdMs is the tmux hold', () => {
+    expect(tmuxMultiplexer.holdMs).toBe(30_000)
   })
 })

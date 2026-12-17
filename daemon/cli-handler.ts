@@ -7,7 +7,7 @@ import { callerRefusal, endedDestroyRefusal, destroyDeclinedText, destroyThreadB
 import { cliCaller } from './cli-caller.js'
 import { UNVERIFIED_SESSION } from './lineage.js'
 import { fallbackDescription, formatDuration } from './util.js'
-import { tmuxServerState, tmuxSessionState } from './tmux.js'
+import { multiplexer } from './multiplexer.js'
 import { parseIdempotencyTtl, parseIdleTtl } from '../shared/constants.js'
 import { occupancy, occupied } from './session-reachability.js'
 import { endedSessions, endedWithinDays } from './ended-sessions.js'
@@ -217,7 +217,7 @@ function handleStatus(req: CLIRequest): CLIResponse {
     context: formatContextPercent(info.adapter, info),
     running_for: formatDuration(Date.now() - info.createdAt),
     bridge: transport.has(info.sessionId) ? 'connected' : 'disconnected',
-    tmux: tmuxSessionState(info.tmuxName),
+    tmux: multiplexer().state(info.tmuxName),
     ...cpuField(info.sessionId),
     origin: info.originType,
     // Only `hydra attach` asks: surface() may recreate tmux and relaunch the Codex TUI.
@@ -287,7 +287,7 @@ function handleHealth(req: CLIRequest): CLIResponse {
   const slack = slackConversationHealth()
   return respond(req, true, {
     sessions: { total: sessions.length, connected, disconnected },
-    tmux: tmuxServerState(),
+    tmux: multiplexer().serverState(),
     idempotency: { active: listIdempotencyEntries().length },
     ...loopHealth(),
     ...(raindropLine ? { raindrop: raindropLine } : {}),

@@ -7,7 +7,7 @@ import { emit } from './event-bus.js'
 import { removeLaunchFiles } from './launch-files.js'
 import type { LaunchPolicy } from './restricted.js'
 import { atomicWriteFileSync, baseNameFromBranch } from './util.js'
-import { tmuxSessionState, tmuxSync } from './tmux.js'
+import { multiplexer } from './multiplexer.js'
 import { CAPABILITY_TOOLS } from '../shared/constants.js'
 import { SESSION_CATALOG, SESSION_NAMES } from '../shared/session-catalog.js'
 import type { SessionType, Capability, ToolName, SessionLabel } from '../shared/constants.js'
@@ -438,10 +438,7 @@ export class SessionRegistry {
     for (const n of this.reservedNames) if (n !== keep) used.add(n)
     // During a hold tmux isn't asked and its names are missed: new-session on a taken name then fails cleanly, and the caller sees the error.
     try {
-      const tmuxOut = tmuxSync(['ls', '-F', '#{session_name}'])
-      for (const line of tmuxOut.split('\n')) {
-        if (line.trim()) used.add(line.trim())
-      }
+      for (const name of multiplexer().list()) used.add(name)
     } catch {}
     return used
   }
@@ -557,7 +554,7 @@ export class SessionRegistry {
         // after restart — kill them and discard
         if (info.sessionType === 'thread_guest') {
           // Only the state's owner kills: a one-off script importing this module must not touch live sessions.
-          if (STATE_WRITABLE) try { tmuxSync(['kill-session', '-t', info.tmuxName]) } catch {}
+          if (STATE_WRITABLE) try { multiplexer().kill(info.tmuxName) } catch {}
           pruned++
           continue
         }
@@ -565,7 +562,7 @@ export class SessionRegistry {
         // One name runs one session: a record a later one took the name from is not what runs under it.
         const succeeded = data.some(o => o !== info && o.tmuxName === info.tmuxName && o.createdAt > info.createdAt)
         // A tmux that doesn't answer says nothing about the record: it keeps the state it was saved with.
-        const state = succeeded ? 'dead' : tmuxSessionState(info.tmuxName)
+        const state = succeeded ? 'dead' : multiplexer().state(info.tmuxName)
         const tmuxAlive = state === 'alive' || (state === 'not responding' && !info.deadAt)
 
         if (classifyPersisted(info, tmuxAlive) === 'live') {

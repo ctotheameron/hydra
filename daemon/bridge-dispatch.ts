@@ -13,7 +13,7 @@ import { ensureSpecialist } from '../specialists/specialist-deliver.js'
 import { envelopeFor, sendToThread, sendsToRefusal } from './sends-to.js'
 import { READ_ONLY_DISALLOWED_TOOLS, claudeLaunchCwd, doSpawnSession, handOff, handoffNoteFate, killSession, predecessorOf, runPreHandoffHook, sessionDir, type PreHandoffVerdict } from './session-lifecycle.js'
 import { fallbackDescription, formatDuration, chunk, assertSendable, parseDuration, withOutbound } from './util.js'
-import { tmuxHasSession } from './tmux.js'
+import { multiplexer } from './multiplexer.js'
 import { occupancy, occupied } from './session-reachability.js'
 import { endedSessions, endedWithinDays } from './ended-sessions.js'
 import { formatContextPercent, type DeliveryResult } from './engines/engine-adapter.js'
@@ -911,7 +911,7 @@ export async function executeTool(name: string, args: Record<string, unknown>, c
           }
         }
 
-        if (!tmuxHasSession(name)) throw new Error(`session "${name}" tmux not running`)
+        if (!multiplexer().has(name)) throw new Error(`session "${name}" tmux not running`)
 
         const adapter = found.adapter
         const output = adapter.peek(found, lines)
