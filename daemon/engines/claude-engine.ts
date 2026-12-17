@@ -18,7 +18,7 @@ import type {
 import { withoutIntents } from './engine-adapter.js'
 import type { BridgeTransport } from '../bridge-transport.js'
 import { parseContextFooter, type ContextFooter } from '../util.js'
-import { tmuxCreateSession, tmuxHasSession, tmuxSessionState, tmuxSync, tmuxTimedOut, tmuxWindowActivity } from '../tmux.js'
+import { multiplexer, type SurfaceState } from '../multiplexer.js'
 import { claudeConfigDir, contextWindowOf, isKnownModel } from '../../shared/constants.js'
 import { drainSession, newSessionCursor, projectDirName, projectsRoot, transcriptContext, transcriptPathFor, type SessionCursor } from '../usage.js'
 import { claudeTurnOutcome } from './claude-transcript.js'
@@ -26,7 +26,7 @@ import { readClaudeStatus } from './claude-status.js'
 import { defaultTurnSources } from './codex-observation.js'
 import { CLAUDE_CONFIG, ENV_FILE, SOCK_PATH, PLATFORM, STATE_DIR } from '../config.js'
 import { gateway } from '../config.js'
-import { SESSION_IDENTITY_VARS, capturedSpawnVars, stateEnvUnsets, scrubbedSpawnEnv, withRaisedFdLimit } from '../../shared/spawn-env.js'
+import { SESSION_IDENTITY_VARS, capturedSpawnVars, stateEnvUnsets, scrubbedSpawnEnv } from '../../shared/spawn-env.js'
 import { modsExport } from '../../shared/mods.js'
 import { BRIDGE_CHANNEL_FLAG, BRIDGE_MCP_SERVER_KEY, BRIDGE_PLUGIN_ID, BRIDGE_TOOLS_PERMISSION, BUILTIN_TOOL_PLUGIN_IDS } from '../plugin-manifest.js'
 import { deliveryRefusal, type LaunchPolicy, missingTokenRefusal, PolicyRefusal, remedy, RESTRICTED_MODS, RESTRICTED_PREAMBLE, sandboxInputs, serverToolRule, type RestrictedPolicy } from '../restricted.js'
@@ -186,7 +186,7 @@ export function buildWorktreePromptAppend(isFork: boolean, worktreePath: string 
 
 export function discoverClaudeSessionId(tmuxName: string): string | null {
   try {
-    const panePid = tmuxSync(['list-panes', '-t', tmuxName, '-F', '#{pane_pid}']).trim()
+    const panePid = multiplexer().rootPid(tmuxName)
     if (!panePid) return null
 
     // Primary: read Claude's session file at $CLAUDE_CONFIG_DIR/sessions/<pid>.json
@@ -324,7 +324,7 @@ export class ClaudeEngine implements EngineAdapter {
     const outcome = claudeTurnOutcome(info, sinceMs, defaultTurnSources)
     return {
       get confirmedComplete() { return outcome.confirmedComplete }, answer: outcome.answer,
-      get activityAt() { try { return tmuxWindowActivity(info.tmuxName) } catch { return null } },
+      get activityAt() { return multiplexer().activityEpoch(info.tmuxName) },
       get live() { return outcome.live },
       get backgroundWork() { return outcome.backgroundWork },
       // A live turn keeps its spinner moving; a hung one (API retry loop, stuck tool) goes silent while the
@@ -486,13 +486,13 @@ export class ClaudeEngine implements EngineAdapter {
     process.stderr.write(`daemon: spawn ${tmuxName}: inner cmd = ${inner.slice(0, 300)}...\n`)
 
     mkdirSync(SPAWN_LOGS_DIR, { recursive: true, mode: 0o700 })
-    let created: ReturnType<typeof tmuxCreateSession>
+    let created: SurfaceState
     try {
-      created = tmuxCreateSession(tmuxName, [withRaisedFdLimit(inner)])
+      created = multiplexer().create(tmuxName, inner)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       process.stderr.write(`daemon: spawn ${tmuxName}: tmuxNewSession FAILED: ${msg}\n`)
-      throw new Error(`failed to spawn tmux session: ${msg}`)
+      throw new Error(`failed to spawn ${multiplexer().kind} session: ${msg}`)
     }
 
     const tmuxConfirmedAlive = created === 'alive'
@@ -506,7 +506,7 @@ export class ClaudeEngine implements EngineAdapter {
       try {
         mkdirSync(SPAWN_LOGS_DIR, { recursive: true, mode: 0o700 })
         const logPath = join(SPAWN_LOGS_DIR, `${tmuxName}-${sessionId}.log`)
-        tmuxSync(['pipe-pane', '-o', '-t', tmuxName, `cat >> ${shq(logPath)}`])
+        multiplexer().recordOutput(tmuxName, logPath)
         spawnLogPath = logPath
         process.stderr.write(`daemon: spawn ${tmuxName}: pane capture -> ${logPath}\n`)
       } catch (err) {
@@ -544,22 +544,22 @@ export class ClaudeEngine implements EngineAdapter {
     const discovered = this.discover(info)
     if (discovered) process.stderr.write(`daemon: kill ${info.tmuxName}: late-discovered claudeSessionId=${discovered}\n`)
     try {
-      tmuxSync(['kill-session', '-t', info.tmuxName])
+      multiplexer().kill(info.tmuxName)
       return { status: 'stopped' }
     } catch (err) {
-      if (tmuxTimedOut(err)) return { status: 'uncertain', reason: 'tmux not responding' }
-      if (!tmuxHasSession(info.tmuxName)) return { status: 'stopped' }
+      if (multiplexer().timedOut(err)) return { status: 'uncertain', reason: 'tmux not responding' }
+      if (!multiplexer().has(info.tmuxName)) return { status: 'stopped' }
       return { status: 'uncertain', reason: `tmux session ${info.tmuxName} is still running` }
     }
   }
 
   isAlive(info: ClaudeSubject): boolean {
-    return tmuxHasSession(info.tmuxName)
+    return multiplexer().has(info.tmuxName)
   }
 
   peek(info: ClaudeSubject, lines: number = 50): string {
     try {
-      return tmuxSync(['capture-pane', '-t', info.tmuxName, '-p', '-S', `-${lines}`]).trimEnd()
+      return multiplexer().capture(info.tmuxName, { lines })
     } catch { return '' }
   }
 
@@ -594,8 +594,7 @@ export class ClaudeEngine implements EngineAdapter {
 
   private paneFooter(info: ClaudeSubject): ContextFooter | null {
     try {
-      const pane = tmuxSync(['capture-pane', '-t', info.tmuxName, '-p'])
-      return parseContextFooter(pane)
+      return parseContextFooter(multiplexer().capture(info.tmuxName))
     } catch { return null }
   }
 
@@ -613,18 +612,18 @@ export class ClaudeEngine implements EngineAdapter {
     }
   }
 
-  surface(info: ClaudeSubject): string | null { return tmuxHasSession(info.tmuxName) ? info.tmuxName : null }
+  surface(info: ClaudeSubject): string | null { return multiplexer().has(info.tmuxName) ? info.tmuxName : null }
 
   async sendKeys(info: ClaudeSubject, keys: string, opts?: { raw?: boolean; trailingKey?: string }): Promise<{ queued: boolean }> {
     // Its own 3 s, as before: typing a long message into a busy pane can outlast a read.
-    const send = (args: string[]) => tmuxSync(['send-keys', '-t', info.tmuxName, ...args], { timeout: 3_000 })
-    if (opts?.raw) send(keys.split(/\s+/))
-    else { send(['-l', keys]); send([opts?.trailingKey ?? 'Enter']) }
+    const mux = multiplexer()
+    if (opts?.raw) mux.send(info.tmuxName, { keys: keys.split(/\s+/) }, { timeout: 3_000 })
+    else mux.send(info.tmuxName, { text: keys, trailingKey: opts?.trailingKey }, { timeout: 3_000 })
     return { queued: false }
   }
 
   async interrupt(info: SessionInfo): Promise<void> {
-    Bun.spawn(['tmux', 'send-keys', '-t', info.tmuxName, 'Escape'], { stdio: ['pipe', 'pipe', 'pipe'] })
+    multiplexer().sendAsync(info.tmuxName, { keys: ['Escape'] })
   }
 
   detectBlockingState(_info: ClaudeSubject, tailText: string): BlockingState | null {

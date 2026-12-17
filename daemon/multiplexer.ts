@@ -5,6 +5,7 @@
 //
 // Key names are tmux's ('Enter', 'Escape', 'C-c'): every backend takes that vocabulary.
 
+import { withRaisedFdLimit } from '../shared/spawn-env.js'
 import { tmuxCreateSession, tmuxServerState, tmuxSessionState, tmuxSync, tmuxTimedOut, windowActivity, windowActivitySync } from './tmux.js'
 
 /** A surface as its multiplexer reports it: `dead` only when it answered that the surface isn't there. */
@@ -38,6 +39,8 @@ export interface Multiplexer {
   /** The surface's screen as plain text, trailing blank lines removed. */
   capture(name: string, opts?: CaptureOptions): string
   send(name: string, input: SurfaceInput, opts?: { timeout?: number }): void
+  /** Starts typing and does not wait for it: for a key that must go out even when the multiplexer is slow. */
+  sendAsync(name: string, input: SurfaceInput): void
   /** Epoch seconds the surface last produced output, or null when it can't say. */
   activityEpoch(name: string): number | null
   activityEpochAsync(name: string): Promise<number | null>
@@ -64,7 +67,8 @@ export const tmuxMultiplexer: Multiplexer = {
     return tmuxSync(['ls', '-F', '#{session_name}']).split('\n').filter(Boolean)
   },
   create(name, command, opts) {
-    return tmuxCreateSession(name, [command], opts)
+    // A tmux pane inherits its fd limit from the tmux server, so the command raises it itself.
+    return tmuxCreateSession(name, [withRaisedFdLimit(command)], opts)
   },
   kill(name) {
     tmuxSync(['kill-session', '-t', name])
@@ -77,6 +81,11 @@ export const tmuxMultiplexer: Multiplexer = {
     const send = (args: string[]) => tmuxSync(['send-keys', '-t', name, ...args], { timeout: opts?.timeout })
     if ('keys' in input) send([...input.keys])
     else { send(['-l', input.text]); send([input.trailingKey ?? 'Enter']) }
+  },
+  sendAsync(name, input) {
+    const keys = 'keys' in input ? [...input.keys] : ['-l', input.text]
+    Bun.spawn(['tmux', 'send-keys', '-t', name, ...keys], { stdio: ['pipe', 'pipe', 'pipe'] })
+    if ('text' in input) Bun.spawn(['tmux', 'send-keys', '-t', name, input.trailingKey ?? 'Enter'], { stdio: ['pipe', 'pipe', 'pipe'] })
   },
   activityEpoch: windowActivitySync,
   activityEpochAsync: windowActivity,
